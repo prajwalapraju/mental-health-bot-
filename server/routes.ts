@@ -6,7 +6,12 @@ import {
   insertJournalEntrySchema,
   insertBreathingSessionSchema,
   insertFavoriteAffirmationSchema,
-  insertHobbySchema
+  insertHobbySchema,
+  insertCompanionSchema,
+  insertQuestSchema,
+  insertKindnessNoteSchema,
+  insertSoundscapeSessionSchema,
+  insertMemoryNodeSchema
 } from "@shared/schema";
 
 export async function registerRoutes(app: Express): Promise<Server> {
@@ -188,7 +193,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Hobby tracking and suggestions
   app.get("/api/hobbies", async (req, res) => {
     try {
-      const hobbies = await storage.getUserHobbies(defaultUserId);
+      const hobbies = await storage.getHobbies(defaultUserId);
       res.json(hobbies);
     } catch (error) {
       console.error("Error fetching hobbies:", error);
@@ -213,11 +218,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
       // Get user's recent mood and journal patterns
       const moodEntries = await storage.getMoodEntries(defaultUserId);
       const journalEntries = await storage.getJournalEntries(defaultUserId);
-      const currentHobbies = await storage.getUserHobbies(defaultUserId);
+      const currentHobbies = await storage.getHobbies(defaultUserId);
       
       const recentMoods = moodEntries.slice(-14); // Last 14 entries for better pattern analysis
       const recentJournals = journalEntries.slice(-10); // Last 10 journal entries
-      const currentHobbyNames = currentHobbies.map(h => h.name.toLowerCase());
+      const currentHobbyNames = currentHobbies.map((h: any) => h.name.toLowerCase());
       
       // Calculate mental health indicators
       const avgMood = recentMoods.length > 0 
@@ -498,6 +503,232 @@ export async function registerRoutes(app: Express): Promise<Server> {
     } catch (error) {
       console.error("Error generating hobby suggestions:", error);
       res.status(500).json({ error: "Failed to generate hobby suggestions" });
+    }
+  });
+
+  // Companion Character API - Evolving emotional companion
+  app.get("/api/companion", async (req, res) => {
+    try {
+      const companion = await storage.getCompanion(defaultUserId);
+      if (!companion) {
+        // Create default companion if none exists
+        const defaultCompanion = await storage.createCompanion(defaultUserId, {
+          name: "Spark",
+          stage: "seed",
+          color: "silver",
+          accessories: [],
+          experience: 0,
+          level: 1,
+          personality: { traits: ["curious", "supportive"] }
+        });
+        return res.json(defaultCompanion);
+      }
+      res.json(companion);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to fetch companion" });
+    }
+  });
+
+  app.patch("/api/companion", async (req, res) => {
+    try {
+      const validatedData = insertCompanionSchema.partial().parse(req.body);
+      const companion = await storage.updateCompanion(defaultUserId, validatedData);
+      if (!companion) {
+        return res.status(404).json({ error: "Companion not found" });
+      }
+      res.json(companion);
+    } catch (error) {
+      res.status(400).json({ error: "Invalid companion data" });
+    }
+  });
+
+  // Quests API - Themed emotional growth challenges
+  app.get("/api/quests", async (req, res) => {
+    try {
+      const completed = req.query.completed === 'true' ? true : req.query.completed === 'false' ? false : undefined;
+      const quests = await storage.getQuests(defaultUserId, completed);
+      res.json(quests);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to fetch quests" });
+    }
+  });
+
+  app.post("/api/quests", async (req, res) => {
+    try {
+      const validatedData = insertQuestSchema.parse(req.body);
+      const quest = await storage.createQuest(defaultUserId, validatedData);
+      res.status(201).json(quest);
+    } catch (error) {
+      res.status(400).json({ error: "Invalid quest data" });
+    }
+  });
+
+  app.patch("/api/quests/:id", async (req, res) => {
+    try {
+      const validatedData = insertQuestSchema.partial().parse(req.body);
+      const quest = await storage.updateQuest(req.params.id, validatedData);
+      if (!quest) {
+        return res.status(404).json({ error: "Quest not found" });
+      }
+      res.json(quest);
+    } catch (error) {
+      res.status(400).json({ error: "Invalid quest data" });
+    }
+  });
+
+  app.post("/api/quests/:id/complete", async (req, res) => {
+    try {
+      const quest = await storage.completeQuest(req.params.id, req.body.questData);
+      if (!quest) {
+        return res.status(404).json({ error: "Quest not found" });
+      }
+      
+      // Award experience to companion
+      const companion = await storage.getCompanion(defaultUserId);
+      if (companion) {
+        const experienceGained = 25;
+        const newLevel = Math.floor((companion.experience + experienceGained) / 100) + 1;
+        await storage.updateCompanion(defaultUserId, {
+          experience: companion.experience + experienceGained,
+          level: Math.max(companion.level, newLevel)
+        });
+      }
+      
+      res.json(quest);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to complete quest" });
+    }
+  });
+
+  // Kindness Vault API - Self-compassion and positive messages
+  app.get("/api/kindness", async (req, res) => {
+    try {
+      const notes = await storage.getKindnessNotes(defaultUserId);
+      res.json(notes);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to fetch kindness notes" });
+    }
+  });
+
+  app.post("/api/kindness", async (req, res) => {
+    try {
+      const validatedData = insertKindnessNoteSchema.parse(req.body);
+      const note = await storage.createKindnessNote(defaultUserId, validatedData);
+      res.status(201).json(note);
+    } catch (error) {
+      res.status(400).json({ error: "Invalid kindness note data" });
+    }
+  });
+
+  app.patch("/api/kindness/:id", async (req, res) => {
+    try {
+      const validatedData = insertKindnessNoteSchema.partial().parse(req.body);
+      const note = await storage.updateKindnessNote(req.params.id, validatedData);
+      if (!note) {
+        return res.status(404).json({ error: "Kindness note not found" });
+      }
+      res.json(note);
+    } catch (error) {
+      res.status(400).json({ error: "Invalid kindness note data" });
+    }
+  });
+
+  app.post("/api/kindness/:id/read", async (req, res) => {
+    try {
+      // This will be a custom method to increment read count
+      const existingNotes = await storage.getKindnessNotes(defaultUserId);
+      const note = existingNotes.find(n => n.id === req.params.id);
+      if (!note) {
+        return res.status(404).json({ error: "Kindness note not found" });
+      }
+      
+      const updatedNote = await storage.updateKindnessNote(req.params.id, {
+        ...note,
+        readCount: (note.readCount || 0) + 1,
+        lastRead: new Date()
+      } as any);
+      
+      res.json(updatedNote);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to mark note as read" });
+    }
+  });
+
+  app.delete("/api/kindness/:id", async (req, res) => {
+    try {
+      const deleted = await storage.deleteKindnessNote(req.params.id);
+      if (!deleted) {
+        return res.status(404).json({ error: "Kindness note not found" });
+      }
+      res.status(204).send();
+    } catch (error) {
+      res.status(500).json({ error: "Failed to delete kindness note" });
+    }
+  });
+
+  // Soundscape API - Mood-based ambient audio sessions
+  app.get("/api/soundscapes", async (req, res) => {
+    try {
+      const limit = req.query.limit ? parseInt(req.query.limit as string) : undefined;
+      const sessions = await storage.getSoundscapeSessions(defaultUserId, limit);
+      res.json(sessions);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to fetch soundscape sessions" });
+    }
+  });
+
+  app.post("/api/soundscapes", async (req, res) => {
+    try {
+      const validatedData = insertSoundscapeSessionSchema.parse(req.body);
+      const session = await storage.createSoundscapeSession(defaultUserId, validatedData);
+      res.status(201).json(session);
+    } catch (error) {
+      res.status(400).json({ error: "Invalid soundscape session data" });
+    }
+  });
+
+  // Memory Constellation API - Visual journal timeline
+  app.get("/api/memories", async (req, res) => {
+    try {
+      const nodes = await storage.getMemoryNodes(defaultUserId);
+      res.json(nodes);
+    } catch (error) {
+      res.status(500).json({ error: "Failed to fetch memory nodes" });
+    }
+  });
+
+  app.post("/api/memories", async (req, res) => {
+    try {
+      const validatedData = insertMemoryNodeSchema.parse(req.body);
+      const node = await storage.createMemoryNode(defaultUserId, validatedData);
+      res.status(201).json(node);
+    } catch (error) {
+      res.status(400).json({ error: "Invalid memory node data" });
+    }
+  });
+
+  app.patch("/api/memories/:id", async (req, res) => {
+    try {
+      const validatedData = insertMemoryNodeSchema.partial().parse(req.body);
+      const node = await storage.updateMemoryNode(req.params.id, validatedData);
+      if (!node) {
+        return res.status(404).json({ error: "Memory node not found" });
+      }
+      res.json(node);
+    } catch (error) {
+      res.status(400).json({ error: "Invalid memory node data" });
+    }
+  });
+
+  app.delete("/api/memories/:id", async (req, res) => {
+    try {
+      const deleted = await storage.deleteMemoryNode(req.params.id);
+      if (!deleted) {
+        return res.status(404).json({ error: "Memory node not found" });
+      }
+      res.status(204).send();
+    } catch (error) {
+      res.status(500).json({ error: "Failed to delete memory node" });
     }
   });
 
